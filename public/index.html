@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CVD Analysis Chart</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
+    
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background-color: #131722; color: #d1d4dc; margin: 0; padding: 15px; }
+        .controls { padding-bottom: 15px; border-bottom: 1px solid #363a45; margin-bottom: 15px; }
+        .controls button {
+            background-color: #2a2e39; color: #d1d4dc; border: 1px solid #363a45;
+            padding: 8px 12px; cursor: pointer; border-radius: 4px; font-size: 14px; margin-right: 5px;
+        }
+        .controls button.active { background-color: #2962FF; border-color: #2962FF; color: #fff; }
+        #chart-container { position: relative; width: 100%; height: 85vh; }
+    </style>
+</head>
+<body>
+    <h1>CVD Line Chart</h1>
+    <div class="controls" id="period-controls">
+        <button data-period="1d" class="active">1 Day</button>
+        <button data-period="7d">1 Week</button>
+        <button data-period="14d">2 Weeks</button>
+    </div>
+    <div id="chart-container">
+        <canvas id="cvdChart"></canvas>
+    </div>
+
+    <script>
+        const ctx = document.getElementById('cvdChart').getContext('2d');
+        let cvdChart = null;
+
+        const CVD_TYPES = [
+            { key: 'cvd_all', label: 'CVD All', color: '#3498db' },
+            { key: 'cvd_0_100k', label: 'CVD 0-100k', color: '#f1c40f' },
+            { key: 'cvd_100k_1m', label: 'CVD 100k-1m', color: '#e67e22' },
+            { key: 'cvd_gte_1m', label: 'CVD >=1m', color: '#e74c3c' },
+        ];
+
+        async function fetchCvdData(period, type) {
+            const response = await fetch(`/api/cvd-data?period=${period}&type=${type}`);
+            if (!response.ok) {
+                console.error(`Failed to fetch data for ${type}`);
+                return [];
+            }
+            return await response.json();
+        }
+
+        async function drawChart(period) {
+            console.log(`Fetching data for period: ${period}`);
+            
+            // Dùng Promise.all để lấy tất cả dữ liệu song song
+            const promises = CVD_TYPES.map(typeInfo => fetchCvdData(period, typeInfo.key));
+            const allData = await Promise.all(promises);
+
+            const datasets = CVD_TYPES.map((typeInfo, index) => ({
+                label: typeInfo.label,
+                data: allData[index],
+                borderColor: typeInfo.color,
+                borderWidth: 2,
+                pointRadius: 0,
+                tension: 0.1
+            }));
+            
+            // Nếu biểu đồ chưa tồn tại, tạo mới
+            if (!cvdChart) {
+                cvdChart = new Chart(ctx, {
+                    type: 'line',
+                    data: { datasets: datasets },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        scales: {
+                            x: {
+                                type: 'time',
+                                time: {
+                                    tooltipFormat: 'MMM dd, HH:mm',
+                                    unit: 'hour'
+                                },
+                                grid: { color: 'rgba(255, 255, 255, 0.1)' }
+                            },
+                            y: {
+                                grid: { color: 'rgba(255, 255, 255, 0.1)' },
+                                ticks: {
+                                    callback: function(value) {
+                                        if (Math.abs(value) >= 1e6) return (value / 1e6).toFixed(1) + 'M';
+                                        if (Math.abs(value) >= 1e3) return (value / 1e3).toFixed(0) + 'k';
+                                        return value;
+                                    }
+                                }
+                            }
+                        },
+                        plugins: {
+                            legend: { position: 'top' }
+                        }
+                    }
+                });
+            } else {
+                // Nếu đã tồn tại, chỉ cập nhật dữ liệu
+                cvdChart.data.datasets = datasets;
+                cvdChart.update();
+            }
+        }
+
+        // Xử lý nút bấm
+        document.getElementById('period-controls').addEventListener('click', (e) => {
+            if (e.target.tagName === 'BUTTON') {
+                const period = e.target.getAttribute('data-period');
+                if (period) {
+                    document.querySelector('#period-controls button.active').classList.remove('active');
+                    e.target.classList.add('active');
+                    drawChart(period);
+                }
+            }
+        });
+
+        // Vẽ biểu đồ lần đầu tiên
+        drawChart('1d');
+    </script>
+</body>
+</html>
